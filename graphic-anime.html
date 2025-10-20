@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard 3D - Graphiques Analytiques</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background: linear-gradient(180deg, #0f1419 0%, #1a0d2e 100%);
+            font-family: 'Courier New', monospace;
+        }
+
+        #canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        let scene, camera, renderer, clock;
+        let lineChart, barChart3D, pieChart, circularBarChart;
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.fog = new THREE.Fog(0x0f1419, 15, 60);
+
+            camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 8, 25);
+            camera.lookAt(0, 2, 0);
+
+            renderer = new THREE.WebGLRenderer({
+                canvas: document.getElementById('canvas'),
+                antialias: true,
+                alpha: true
+            });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+            clock = new THREE.Clock();
+
+            createLights();
+            createBarChart3D();
+            createPieChart();
+            createCircularBarChart();
+
+            window.addEventListener('resize', onWindowResize);
+            animate();
+        }
+
+        function createLights() {
+            const ambientLight = new THREE.AmbientLight(0x404040, 1);
+            scene.add(ambientLight);
+
+            const mainLight = new THREE.DirectionalLight(0xffffff, 1.5);
+            mainLight.position.set(10, 15, 10);
+            mainLight.castShadow = true;
+            mainLight.shadow.mapSize.width = 2048;
+            mainLight.shadow.mapSize.height = 2048;
+            scene.add(mainLight);
+
+            const blueLight = new THREE.PointLight(0x00ffff, 2, 50);
+            blueLight.position.set(-10, 10, 10);
+            scene.add(blueLight);
+
+            const purpleLight = new THREE.PointLight(0xff00ff, 1.5, 50);
+            purpleLight.position.set(10, 10, -10);
+            scene.add(purpleLight);
+        }
+
+        function createLineChart() {
+            const chartGroup = new THREE.Group();
+
+            const points = [];
+            for (let i = 0; i < 15; i++) {
+                const x = (i - 7) * 0.5;
+                const y = Math.sin(i * 0.5) * 1.5 + Math.cos(i * 0.3) * 0.8;
+                const z = 0;
+                points.push(new THREE.Vector3(x, y, z));
+
+                const sphereGeometry = new THREE.SphereGeometry(0.15, 16, 16);
+                const sphereMaterial = new THREE.MeshStandardMaterial({
+                    color: 0x00ffff,
+                    emissive: 0x00ffff,
+                    emissiveIntensity: 1.2,
+                    metalness: 0.8,
+                    roughness: 0.2
+                });
+                const sphere = new THREE.Mesh(sphereGeometry, sphereMaterial);
+                sphere.position.set(x, y, z);
+                sphere.castShadow = true;
+                sphere.userData.originalY = y;
+                chartGroup.add(sphere);
+            }
+
+            const lineGeometry = new THREE.BufferGeometry().setFromPoints(points);
+            const lineMaterial = new THREE.LineBasicMaterial({
+                color: 0x00ffff,
+                linewidth: 3
+            });
+            const line = new THREE.Line(lineGeometry, lineMaterial);
+            chartGroup.add(line);
+
+            const baseGeometry = new THREE.CylinderGeometry(5, 5, 0.5, 32);
+            const baseMaterial = new THREE.MeshStandardMaterial({
+                color: 0x1a0d2e,
+                metalness: 0.8,
+                roughness: 0.2,
+                transparent: true,
+                opacity: 0.7
+            });
+            const base = new THREE.Mesh(baseGeometry, baseMaterial);
+            base.position.y = -0.25;
+            base.receiveShadow = true;
+            chartGroup.add(base);
+
+            const baseEdges = new THREE.EdgesGeometry(baseGeometry);
+            const baseEdgeMaterial = new THREE.LineBasicMaterial({
+                color: 0x00ffff,
+                linewidth: 2
+            });
+            const baseEdgesLine = new THREE.LineSegments(baseEdges, baseEdgeMaterial);
+            baseEdgesLine.position.copy(base.position);
+            chartGroup.add(baseEdgesLine);
+
+            const gridHelper = new THREE.GridHelper(8, 16, 0x00ffff, 0x003333);
+            gridHelper.position.y = -0.01;
+            chartGroup.add(gridHelper);
+
+            chartGroup.position.set(-8, 3, -5);
+            scene.add(chartGroup);
+            lineChart = chartGroup;
+        }
+
+        function createBarChart3D() {
+            const chartGroup = new THREE.Group();
+
+            const barHeights = [2, 3.5, 2.8, 4.2, 3, 4.5, 3.8];
+            const barWidth = 0.6;
+            const barDepth = 0.6;
+            const spacing = 1;
+
+            for (let i = 0; i < barHeights.length; i++) {
+                const height = barHeights[i];
+
+                const barGeometry = new THREE.BoxGeometry(barWidth, height, barDepth);
+                const hue = (i / barHeights.length) * 0.6 + 0.5;
+                const color = new THREE.Color().setHSL(hue, 1, 0.5);
+
+                const barMaterial = new THREE.MeshStandardMaterial({
+                    color: color,
+                    emissive: color,
+                    emissiveIntensity: 0.5,
+                    metalness: 0.7,
+                    roughness: 0.3,
+                    transparent: true,
+                    opacity: 0.85
+                });
+
+                const bar = new THREE.Mesh(barGeometry, barMaterial);
+                bar.position.set((i - 3) * spacing, height / 2, 0);
+                bar.castShadow = true;
+                bar.receiveShadow = true;
+                bar.userData.baseHeight = height;
+                bar.userData.index = i;
+                chartGroup.add(bar);
+
+                const edgeGeometry = new THREE.EdgesGeometry(barGeometry);
+                const edgeMaterial = new THREE.LineBasicMaterial({
+                    color: 0x00ffff,
+                    linewidth: 2
+                });
+                const barEdges = new THREE.LineSegments(edgeGeometry, edgeMaterial);
+                barEdges.position.copy(bar.position);
+                barEdges.userData.parentBar = bar;
+                chartGroup.add(barEdges);
+
+                const dotGeometry = new THREE.SphereGeometry(0.12, 16, 16);
+                const dotMaterial = new THREE.MeshStandardMaterial({
+                    color: 0xff0088,
+                    emissive: 0xff0088,
+                    emissiveIntensity: 1.5
+                });
+                const dot = new THREE.Mesh(dotGeometry, dotMaterial);
+                dot.position.set((i - 3) * spacing, height + 0.2, 0);
+                dot.userData.parentBar = bar;
+                chartGroup.add(dot);
+            }
+
+            const baseGeometry = new THREE.CylinderGeometry(5, 5, 0.2, 32);
+            const baseMaterial = new THREE.MeshStandardMaterial({
+                color: 0x1a0d2e,
+                metalness: 0.8,
+                roughness: 0.2,
+                transparent: true,
+                opacity: 0.7
+            });
+            const base = new THREE.Mesh(baseGeometry, baseMaterial);
+            base.position.y = -0.1;
+            base.receiveShadow = true;
+            chartGroup.add(base);
+
+            const baseEdges = new THREE.EdgesGeometry(baseGeometry);
+            const baseEdgeMaterial = new THREE.LineBasicMaterial({
+                color: 0xaa00ff,
+                linewidth: 2
+            });
+            const baseEdgesLine = new THREE.LineSegments(baseEdges, baseEdgeMaterial);
+            baseEdgesLine.position.copy(base.position);
+            chartGroup.add(baseEdgesLine);
+
+            chartGroup.position.set(7, 2, -2);
+            scene.add(chartGroup);
+            barChart3D = chartGroup;
+        }
+
+        function createPieChart() {
+            const chartGroup = new THREE.Group();
+
+            const segments = [
+                { angle: Math.PI * 0.8, color: 0x00ffcc, height: 0.5 },
+                { angle: Math.PI * 0.7, color: 0xff00ff, height: 0.8 },
+                { angle: Math.PI * 0.5, color: 0xffaa00, height: 0.3 }
+            ];
+
+            let currentAngle = 0;
+
+            segments.forEach((segment, index) => {
+                const shape = new THREE.Shape();
+                const radius = 2.5;
+
+                shape.moveTo(0, 0);
+                shape.arc(0, 0, radius, 0, segment.angle, false);
+                shape.lineTo(0, 0);
+
+                const extrudeSettings = {
+                    depth: segment.height,
+                    bevelEnabled: true,
+                    bevelThickness: 0.05,
+                    bevelSize: 0.05,
+                    bevelSegments: 3
+                };
+
+                const geometry = new THREE.ExtrudeGeometry(shape, extrudeSettings);
+                const material = new THREE.MeshStandardMaterial({
+                    color: segment.color,
+                    emissive: segment.color,
+                    emissiveIntensity: 0.6,
+                    metalness: 0.6,
+                    roughness: 0.3,
+                    transparent: true,
+                    opacity: 0.85
+                });
+
+                const mesh = new THREE.Mesh(geometry, material);
+                mesh.rotation.x = -Math.PI / 2;
+                mesh.rotation.z = currentAngle;
+                mesh.position.y = 0.1;
+                mesh.castShadow = true;
+                mesh.userData.baseY = 0.1;
+                mesh.userData.segmentIndex = index;
+                chartGroup.add(mesh);
+
+                const edgeGeometry = new THREE.EdgesGeometry(geometry);
+                const edgeMaterial = new THREE.LineBasicMaterial({
+                    color: 0xffffff,
+                    linewidth: 2
+                });
+                const edgeMesh = new THREE.LineSegments(edgeGeometry, edgeMaterial);
+                edgeMesh.rotation.x = -Math.PI / 2;
+                edgeMesh.rotation.z = currentAngle;
+                edgeMesh.position.y = 0.1;
+                edgeMesh.userData.parentSegment = mesh;
+                chartGroup.add(edgeMesh);
+
+                currentAngle += segment.angle;
+            });
+
+            const baseGeometry = new THREE.CylinderGeometry(2.7, 2.7, 0.5, 32);
+            const baseMaterial = new THREE.MeshStandardMaterial({
+                color: 0x1a0d2e,
+                metalness: 0.8,
+                roughness: 0.2,
+                transparent: true,
+                opacity: 0.7
+            });
+            const base = new THREE.Mesh(baseGeometry, baseMaterial);
+            base.position.y = -0.25;
+            base.receiveShadow = true;
+            chartGroup.add(base);
+
+            const baseEdges = new THREE.EdgesGeometry(baseGeometry);
+            const baseEdgeMaterial = new THREE.LineBasicMaterial({
+                color: 0xaa00ff,
+                linewidth: 2
+            });
+            const baseEdgesLine = new THREE.LineSegments(baseEdges, baseEdgeMaterial);
+            baseEdgesLine.position.copy(base.position);
+            chartGroup.add(baseEdgesLine);
+
+            const ringGeometry = new THREE.TorusGeometry(2.8, 0.08, 16, 64);
+            const ringMaterial = new THREE.MeshStandardMaterial({
+                color: 0x00ffff,
+                emissive: 0x00ffff,
+                emissiveIntensity: 1
+            });
+            const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+            ring.rotation.x = Math.PI / 2;
+            ring.position.y = 0.11;
+            chartGroup.add(ring);
+
+            chartGroup.position.set(8, 0, 4);
+            scene.add(chartGroup);
+            pieChart = chartGroup;
+        }
+
+        function createCircularBarChart() {
+            const chartGroup = new THREE.Group();
+
+            const barCount = 16;
+            const radius = 3;
+
+            for (let i = 0; i < barCount; i++) {
+                const angle = (i / barCount) * Math.PI * 2;
+                const height = 1.5 + Math.random() * 2;
+
+                const barGeometry = new THREE.BoxGeometry(0.4, height, 0.4);
+                const hue = i / barCount;
+                const color = new THREE.Color().setHSL(hue, 0.8, 0.6);
+
+                const barMaterial = new THREE.MeshStandardMaterial({
+                    color: color,
+                    emissive: color,
+                    emissiveIntensity: 0.6,
+                    metalness: 0.7,
+                    roughness: 0.2,
+                    transparent: true,
+                    opacity: 0.9
+                });
+
+                const bar = new THREE.Mesh(barGeometry, barMaterial);
+                const x = Math.cos(angle) * radius;
+                const z = Math.sin(angle) * radius;
+                bar.position.set(x, height / 2, z);
+                bar.castShadow = true;
+                bar.userData.baseHeight = height;
+                bar.userData.angle = angle;
+                bar.userData.radius = radius;
+                bar.userData.index = i;
+                chartGroup.add(bar);
+
+                const edgeGeometry = new THREE.EdgesGeometry(barGeometry);
+                const edgeMaterial = new THREE.LineBasicMaterial({
+                    color: 0xffffff,
+                    linewidth: 2
+                });
+                const barEdges = new THREE.LineSegments(edgeGeometry, edgeMaterial);
+                barEdges.position.copy(bar.position);
+                barEdges.userData.parentBar = bar;
+                chartGroup.add(barEdges);
+            }
+
+            const baseGeometry = new THREE.CylinderGeometry(4, 4, 0.5, 32);
+            const baseMaterial = new THREE.MeshStandardMaterial({
+                color: 0x1a0d2e,
+                metalness: 0.8,
+                roughness: 0.2,
+                transparent: true,
+                opacity: 0.7
+            });
+            const base = new THREE.Mesh(baseGeometry, baseMaterial);
+            base.position.y = -0.25;
+            base.receiveShadow = true;
+            chartGroup.add(base);
+
+            const baseEdges = new THREE.EdgesGeometry(baseGeometry);
+            const baseEdgeMaterial = new THREE.LineBasicMaterial({
+                color: 0x00ffff,
+                linewidth: 2
+            });
+            const baseEdgesLine = new THREE.LineSegments(baseEdges, baseEdgeMaterial);
+            baseEdgesLine.position.copy(base.position);
+            chartGroup.add(baseEdgesLine);
+
+            const ringGeometry = new THREE.TorusGeometry(4.2, 0.1, 16, 64);
+            const ringMaterial = new THREE.MeshStandardMaterial({
+                color: 0x00ffff,
+                emissive: 0x00ffff,
+                emissiveIntensity: 1.2
+            });
+            const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+            ring.rotation.x = Math.PI / 2;
+            ring.position.y = 0;
+            chartGroup.add(ring);
+
+            chartGroup.position.set(-8, 0, 4);
+            scene.add(chartGroup);
+            circularBarChart = chartGroup;
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const elapsed = clock.getElapsedTime();
+
+            if (lineChart) {
+                lineChart.children.forEach((child, i) => {
+                    if (child.type === 'Mesh' && child.geometry.type === 'SphereGeometry') {
+                        const originalY = child.userData.originalY || child.position.y;
+                        child.userData.originalY = originalY;
+                        child.position.y = originalY + Math.sin(elapsed * 2 + i * 0.5) * 0.05;
+                    }
+                });
+            }
+
+            if (barChart3D) {
+                barChart3D.rotation.y = elapsed * 0.05;
+
+                barChart3D.children.forEach((child) => {
+                    if (child.type === 'Mesh' && child.geometry.type === 'BoxGeometry' && child.userData.baseHeight) {
+                        const baseHeight = child.userData.baseHeight;
+                        const index = child.userData.index;
+                        const heightVariation = Math.sin(elapsed * 0.667 + index * 0.8) * 0.3;
+                        const newHeight = baseHeight + heightVariation;
+
+                        child.scale.y = newHeight / baseHeight;
+                        child.position.y = newHeight / 2;
+                    }
+
+                    if (child.type === 'LineSegments' && child.userData.parentBar) {
+                        const parentBar = child.userData.parentBar;
+                        child.position.y = parentBar.position.y;
+                        child.scale.y = parentBar.scale.y;
+                    }
+
+                    if (child.type === 'Mesh' && child.geometry.type === 'SphereGeometry' && child.userData.parentBar) {
+                        const parentBar = child.userData.parentBar;
+                        child.position.y = parentBar.position.y * 2 + 0.2;
+                    }
+                });
+            }
+
+            if (circularBarChart) {
+                circularBarChart.rotation.y = elapsed * 0.067;
+
+                circularBarChart.children.forEach((child) => {
+                    if (child.type === 'Mesh' && child.geometry.type === 'BoxGeometry' && child.userData.baseHeight) {
+                        const baseHeight = child.userData.baseHeight;
+                        const index = child.userData.index;
+                        const heightVariation = Math.sin(elapsed * 0.833 + index * 0.5) * 0.4;
+                        const newHeight = baseHeight + heightVariation;
+
+                        child.scale.y = newHeight / baseHeight;
+                        child.position.y = newHeight / 2;
+                    }
+
+                    if (child.type === 'LineSegments' && child.userData.parentBar) {
+                        const parentBar = child.userData.parentBar;
+                        child.position.y = parentBar.position.y;
+                        child.scale.y = parentBar.scale.y;
+                    }
+                });
+            }
+
+            if (pieChart) {
+                pieChart.rotation.y = elapsed * 0.05;
+
+                pieChart.children.forEach((child) => {
+                    if (child.userData.segmentIndex !== undefined) {
+                        const segmentIndex = child.userData.segmentIndex;
+                        const baseY = child.userData.baseY;
+                        const yVariation = Math.sin(elapsed * 0.5 + segmentIndex * 1.2) * 0.15;
+                        child.position.y = baseY + yVariation;
+                    }
+
+                    if (child.userData.parentSegment) {
+                        const parentSegment = child.userData.parentSegment;
+                        child.position.y = parentSegment.position.y;
+                    }
+                });
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        init();
+    </script>
+</body>
+</html>
